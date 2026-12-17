@@ -1,5 +1,5 @@
 # Data
-data/
+/data/
 *.json
 *.jsonl
 *.xlsx
@@ -7,9 +7,11 @@ data/
 *.pkl
 *.jpg
 *.png
+!train/metis/assets/*.png
+!asset/*.png
 
 # Model
-models/
+/models/
 
 # Weights and checkpoints
 *.ckpt

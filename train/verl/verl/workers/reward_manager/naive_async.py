@@ -25,7 +25,6 @@ from verl.utils.reward_score import default_compute_score
 from verl.workers.reward_manager import register
 from verl.workers.reward_manager.abstract import AbstractRewardManager
 
-# 0203 추가: 기존 naive.py는 reward 계산을 순차적으로 처리함. 이 파일은 ThreadPoolExecutor를 사용해 병렬로 reward 계산을 수행하도록 개선한 버전임.
 
 def _unit_compute_reward(sample, reward_func, pbar=None):
     """Compute reward for a single sample (used in thread pool)."""

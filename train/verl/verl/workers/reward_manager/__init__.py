@@ -19,6 +19,7 @@ from .naive import NaiveRewardManager
 from .naive_async import AsyncNaiveRewardManager
 from .naive_multithreads_tool import NaiveMultiThreadsToolRewardManager
 from .prime import PrimeRewardManager
+from .rotus import RotusRewardManager
 
 # Note(haibin.lin): no need to include all reward managers here in case of complicated dependencies
 __all__ = [
@@ -28,6 +29,7 @@ __all__ = [
     "NaiveRewardManager",
     "NaiveMultiThreadsToolRewardManager",
     "PrimeRewardManager",
+    "RotusRewardManager",
     "register",
     "get_reward_manager_cls",
 ]

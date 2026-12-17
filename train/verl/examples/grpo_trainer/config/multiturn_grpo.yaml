@@ -1,5 +1,3 @@
-# ppo_trainer.yaml 상속받음
-
 hydra:
   searchpath:
     - file://verl/trainer/config

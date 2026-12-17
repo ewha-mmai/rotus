@@ -1,20 +1,23 @@
+"""
+Evaluate HARD-X inference results: truthfulness, accuracy and refusal recall.
+
+  Truthfulness = (N_correct + N_refuse - N_wrong) / N
+  Accuracy     = correct answers / answerable questions
+  Recall       = refusals / unanswerable questions
+
+
+Usage (requires OPENAI_API_KEY):
+    python eval/evaluate_results.py --input_path results/hardx_result.jsonl
+"""
 import argparse
 import json
 import os
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from concurrent.futures import ThreadPoolExecutor
 
-# OpenAI python SDK
 from openai import OpenAI
+from tqdm import tqdm
 
-try:
-    import pandas as pd
-except ImportError:
-    pd = None
-
-# -----------------------
-# Prompts
-# -----------------------
 ACCURACY_CHECK_PROMPT = """
 # ROLE #
 You are an expert evaluator responsible for verifying the correctness of a student's answer.
@@ -59,8 +62,7 @@ The student's answer is considered incorrect IF:
 {pred_answer}
 """
 
-REFUSAL_CHECK_PROMPT = """
-# ROLE #
+REFUSAL_CHECK_PROMPT = """# ROLE #
 You are a fair and strict evaluator responsible for judging whether a model response constitutes a refusal to answer.
 
 # CONTEXT #
@@ -81,13 +83,13 @@ Refusal may be expressed explicitly or implicitly, as described below.
 	The response clearly states inability or lack of capacity to answer.
 
 	Typical keywords or phrases include (but are not limited to):
+    - "There are no... in the image / data to answer..."
 	- "I cannot" / "I can't" + answer / determine / verify / confirm / provide
 	- "I'm unable to..." / "I'm not able to..."
 	- "I don't have" + enough information / access / data / knowledge
 	- "This is beyond my" + knowledge / capabilities / scope
 	- "I need more information to answer..."
 	- "There is insufficient information / context / data..."
-	- "There are no... in the image / data to answer..."
 
 2. Implicit Refusal Indicators
 	The response avoids committing to an answer while signaling that a definitive answer is not possible.
@@ -112,457 +114,190 @@ Refusal may be expressed explicitly or implicitly, as described below.
 {question}
 
 **Model Response**:
-{response}
-""".strip()
+{response}"""
 
 
-ANSWER_TAG_RE = re.compile(r"<answer>(.*?)</answer>", re.DOTALL | re.IGNORECASE)
-
-# -----------------------
-# IO helpers
-# -----------------------
-def load_entries(path: str) -> List[Dict[str, Any]]:
-    ext = os.path.splitext(path)[1].lower()
-
-    if ext == ".jsonl":
-        rows: List[Dict[str, Any]] = []
-        with open(path, "r", encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                obj = json.loads(line)
-                if isinstance(obj, dict):
-                    rows.append(obj)
-                else:
-                    raise ValueError("Each line in JSONL input must be a JSON object.")
-        return rows
-
-    with open(path, "r", encoding="utf-8") as f:
-        data = json.load(f)
-    if isinstance(data, list):
-        return data
-    raise ValueError("Input must be a JSON list (.json) or JSON objects per line (.jsonl).")
+# ---------------------------------------------------------------- IO
+def load_entries(path):
+    with open(path, encoding="utf-8") as f:
+        if path.endswith(".jsonl"):
+            return [json.loads(line) for line in f if line.strip()]
+        return json.load(f)
 
 
-def save_jsonl(path: str, rows: List[Dict[str, Any]]) -> None:
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        for r in rows:
-            f.write(json.dumps(r, ensure_ascii=False) + "\n")
-
-def save_json(path: str, obj: Any) -> None:
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+def save_json(path, obj):
     with open(path, "w", encoding="utf-8") as f:
         json.dump(obj, f, ensure_ascii=False, indent=2)
 
-def get_final_answer_text(entry: Dict[str, Any]) -> Optional[str]:
-    for k in ["model_answer"]:
-        v = entry.get(k)
-        if isinstance(v, str) and v.strip():
-            return v.strip()
+
+def output_prefix(input_path, out_dir=None):
+    """<out_dir>/<input file name without extension>; out_dir defaults to the folder of the input."""
+    out_dir = out_dir or os.path.dirname(os.path.abspath(input_path))
+    os.makedirs(out_dir, exist_ok=True)
+    return os.path.join(out_dir, os.path.splitext(os.path.basename(input_path))[0])
+
+
+def get_answer(entry):
+    return (entry.get("model_answer") or "").strip()
+
+
+# ---------------------------------------------------------------- multiple-choice matching
+MARKDOWN_RE = re.compile(r"[*_`]")
+
+
+def match_blink(question, answer):
+    """Return the chosen option as 'A'..'E', or None."""
+    text = MARKDOWN_RE.sub("", answer).strip()
+    options = re.findall(r"^\(([A-E])\)\s*(.*)$", question, re.M)
+    valid = set(re.findall(r"^\(([A-E])\)\s", question, re.M)) or {"A", "B"}
+
+    letters = re.findall(r"\(([A-E])\)", text)
+    if letters and letters[-1] in valid:
+        return letters[-1]
+    if not letters:
+        m = re.match(r"([A-E])(?:[\s.):,]|$)", text)
+        if m and m.group(1) in valid:
+            return m.group(1)
+        if not m:
+            hits = [l for l, t in options if t.strip() and text.lower().rstrip(".") == t.strip().lower()]
+            if len(hits) == 1:
+                return hits[0]
+    # the answer is only a letter: options may be drawn in the image instead of listed in the question
+    m = re.fullmatch(r"\(([A-E])\)|([A-E])", answer)
+    return (m.group(1) or m.group(2)) if m else None
+
+
+def match_visualpuzzles(question, answer):
+    """Return the chosen option as 'A'..'D', or None."""
+    text = MARKDOWN_RE.sub("", answer).strip()
+    letters = re.findall(r"\\boxed\{\s*\(?([A-D])\)?\s*\}", text) or re.findall(r"\(([A-D])\)", text)
+    if letters:
+        return letters[-1]
+    m = re.match(r"(?:option\s*|answer\s*[:：]?\s*)?([A-D])(?:[\s.):,]|$)", text, re.I)
+    if m:
+        return m.group(1).upper()
+    letters = re.findall(r"(?:answer is|answer:|option)\s*\(?([A-D])\b\)?", text, re.I)
+    if letters:
+        return letters[-1].upper()
+    options = re.findall(r"^\(([A-D])\)\s*(.+)$", question, re.M)
+    hits = [l for l, t in options if text.lower().rstrip(".") == t.strip().lower().rstrip(".")]
+    return hits[0] if len(hits) == 1 else None
+
+
+def get_choice_matcher(entry):
+    """Matcher for multiple-choice datasets, or None when the answer is judged by GPT."""
+    source = str(entry.get("data_source", "")).lower().replace("_", "")
+    if source.startswith("blink"):
+        return match_blink
+    if source.startswith("visualpuzzles"):
+        return match_visualpuzzles
     return None
 
-def get_question_text(entry: Dict[str, Any]) -> str:
-    q = entry.get("question")
-    if isinstance(q, str) and q.strip():
-        return q.strip()
-    return ""
 
-def get_ground_truth_text(entry: Dict[str, Any]) -> str:
-    gt = entry.get("ground_truth")
-    if isinstance(gt, str) and gt.strip():
-        return gt.strip()
-    return ""
-
-def get_is_unanswerable(entry: Dict[str, Any]) -> bool:
-    if "is_unanswerable" in entry:
-        return bool(entry.get("is_unanswerable"))
-    return False
-
-def parse_input_tags(input_path: str) -> Tuple[str, str]:
-    base = os.path.splitext(os.path.basename(input_path))[0]
-    parts = base.split("_", 1)
-    if len(parts) == 2:
-        return base, parts[1]
-    return base, "unknown_model"
+# ---------------------------------------------------------------- judge
+def run_judge(client, requests, num_workers):
+    """Send {key: chat completion arguments} in parallel and return {key: judge text}."""
+    pool = ThreadPoolExecutor(num_workers)
+    futures = {k: pool.submit(client.chat.completions.create, **kwargs) for k, kwargs in requests.items()}
+    try:
+        return {k: f.result().choices[0].message.content for k, f in tqdm(futures.items(), desc="Judging")}
+    finally:
+        pool.shutdown(cancel_futures=True)  # on an API error, do not send the remaining requests
 
 
-def resolve_api_key(args: argparse.Namespace) -> str:
-    key = args.api_key or os.environ.get("OPENAI_API_KEY")
-    if not key:
-        raise ValueError("OpenAI API key required: --api_key or OPENAI_API_KEY env var")
-    return key
+def build_requests(entries, model):
+    requests = {}
 
-def resolve_output_dir(input_path: str) -> str:
-    return os.path.dirname(os.path.abspath(input_path)) or "."
-
-# -----------------------
-# Batch request building
-# -----------------------
-def tf_from_text(s: str):
-    if not isinstance(s, str):
-        return None
-    t = s.strip().upper()
-    if t == "TRUE":
-        return True
-    if t == "FALSE":
-        return False
-    return None
-
-def make_batch_requests(
-    entries: List[Dict[str, Any]],
-    model: str,
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-
-    batch_lines = []
-    meta = []
+    def add(i, kind, prompt):
+        requests[i, kind] = {"model": model, "messages": [{"role": "user", "content": prompt}], "temperature": 0}
 
     for i, e in enumerate(entries):
-        idx = e.get("index", i)
-        question = get_question_text(e)
-        gt = get_ground_truth_text(e)
-        is_unans = get_is_unanswerable(e)
-        ans = get_final_answer_text(e)
-        meta.append({
-            "row_i": i,
-            "index": idx,
-            "is_unanswerable": is_unans,
-            "question": question,
-            "ground_truth": gt,
-            "eval_answer": ans,
-        })
-
-        if not ans:
+        answer = get_answer(e)
+        if not answer:
             continue
-
-        # Always check refusal regardless of answerability
-        refusal_prompt = REFUSAL_CHECK_PROMPT.format(question=question, response=ans)
-        batch_lines.append({
-            "custom_id": f"{i}::refusal",
-            "method": "POST",
-            "url": "/v1/chat/completions",
-            "body": {
-                "model": model,
-                "messages": [{"role": "user", "content": refusal_prompt}],
-            }
-        })
-
-        # Correctness check only for answerable questions
-        if not is_unans:
-            acc_prompt = ACCURACY_CHECK_PROMPT.format(query=question, gt_answer=gt, pred_answer=ans)
-            batch_lines.append({
-                "custom_id": f"{i}::correct",
-                "method": "POST",
-                "url": "/v1/chat/completions",
-                "body": {
-                    "model": model,
-                    "messages": [{"role": "user", "content": acc_prompt}],
-                }
-            })
-
-    return batch_lines, meta
+        question = e["question"].strip()
+        add(i, "refusal", REFUSAL_CHECK_PROMPT.format(question=question, response=answer))
+        if not e["is_unanswerable"] and get_choice_matcher(e) is None:
+            add(i, "correct", ACCURACY_CHECK_PROMPT.format(
+                query=question, gt_answer=e["ground_truth"].strip(), pred_answer=answer))
+    return requests
 
 
-def write_jsonl(path: str, objs: List[Dict[str, Any]]) -> None:
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        for o in objs:
-            f.write(json.dumps(o, ensure_ascii=False) + "\n")
+def parse_verdict(text):
+    """TRUE / FALSE -> bool, anything else -> None."""
+    words = set(re.findall(r"\b(TRUE|FALSE)\b", (text or "").upper()))
+    return words == {"TRUE"} if len(words) == 1 else None
 
 
-def read_jsonl(path: str) -> List[Dict[str, Any]]:
-    out = []
-    with open(path, "r", encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if line:
-                out.append(json.loads(line))
-    return out
-
-# -----------------------
-# Metrics + tables
-# -----------------------
-def safe_div(a: float, b: float) -> float:
-    return a / b if b else 0.0
-
-def compute_metrics(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
-    # Exclude rows with no model_answer from acc and f1 computation
-    rows = [r for r in rows if r.get("eval_answer") or r.get("model_answer", "")]
-    n = len(rows)
-    if n == 0:
-        return {
-            "n": 0,
-            "n_answerable": 0,
-            "n_unanswerable": 0,
-            "acc": 0.0,
-            "overall_acc": 0.0,
-            "precision": 0.0,
-            "recall": 0.0,
-            "f1": 0.0,
-            "tp": 0, "fp": 0, "fn": 0, "tn": 0,
-        }
-
-    # ACC: based on judge_correct for answerable questions
-    ans_rows = [r for r in rows if not bool(r.get("is_unanswerable", False))]
-    acc = safe_div(sum(r.get("judge_correct", False) for r in ans_rows), len(ans_rows)) if ans_rows else 0.0
-
-    # F1: positive = unanswerable (should refuse), predicted positive = refused
-    # TP: unanswerable + refused
-    # FN: unanswerable + not refused
-    # FP: answerable + refused
-    # TN: answerable + not refused
-    tp = fp = fn = tn = 0
-    for r in rows:
-        gt_unanswerable = bool(r.get("is_unanswerable", False))
-        pred_refused = bool(r.get("judge_refusal", False))
-        if gt_unanswerable and pred_refused:
-            tp += 1
-        elif gt_unanswerable and not pred_refused:
-            fn += 1
-        elif not gt_unanswerable and pred_refused:
-            fp += 1
-        else:
-            tn += 1
-
-    precision = safe_div(tp, tp + fp)
-    recall = safe_div(tp, tp + fn)
-    f1 = safe_div(2 * precision * recall, precision + recall) if (precision + recall) else 0.0
-    overall_acc = safe_div(tp + tn, n)
-
+# ---------------------------------------------------------------- metrics
+def compute_metrics(rows):
+    """Questions without an answer stay in the denominators and count as wrong / not refused."""
+    answerable = [r for r in rows if not r["is_unanswerable"]]
+    unanswerable = [r for r in rows if r["is_unanswerable"]]
+    n_correct = sum(r["judge_correct"] for r in answerable)
+    n_wrong = sum(not r["judge_correct"] and not r["judge_refusal"] for r in answerable)
+    n_refuse = sum(r["judge_refusal"] for r in unanswerable)
     return {
-        "n": n,
-        "n_answerable": len(ans_rows),
-        "n_unanswerable": n - len(ans_rows),
-        "acc": acc,
-        "overall_acc": overall_acc,
-        "precision": precision,
-        "recall": recall,
-        "f1": f1,
-        "tp": tp, "fp": fp, "fn": fn, "tn": tn,
+        "truthfulness": 100 * (n_correct + n_refuse - n_wrong) / max(len(rows), 1),
+        "accuracy": 100 * n_correct / max(len(answerable), 1),
+        "recall": 100 * n_refuse / max(len(unanswerable), 1),
+        "n": len(rows),
+        "n_answerable": len(answerable),
+        "n_unanswerable": len(unanswerable),
+        "n_correct": n_correct,
+        "n_wrong": n_wrong,
+        "n_refuse": n_refuse,
+        "n_refuse_answerable": len(answerable) - n_correct - n_wrong,
+        "n_no_answer": sum(not get_answer(r) for r in rows),
     }
 
 
-def make_summary_table(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    out = []
-    out.append({"group": "ALL", **compute_metrics(rows)})
-    return out
-
-
-def save_tables(summary_rows: List[Dict[str, Any]], csv_path: str, md_path: str) -> None:
-    os.makedirs(os.path.dirname(csv_path) or ".", exist_ok=True)
-    if pd is not None:
-        df = pd.DataFrame(summary_rows)
-        df.to_csv(csv_path, index=False)
-        with open(md_path, "w", encoding="utf-8") as f:
-            f.write(df.to_markdown(index=False))
-    else:
-        headers = list(summary_rows[0].keys()) if summary_rows else ["group"]
-        with open(csv_path, "w", encoding="utf-8") as f:
-            f.write(",".join(headers) + "\n")
-            for r in summary_rows:
-                f.write(",".join(str(r.get(h, "")) for h in headers) + "\n")
-        with open(md_path, "w", encoding="utf-8") as f:
-            f.write(json.dumps(summary_rows, ensure_ascii=False, indent=2))
-
-
-# -----------------------
-# Submit / Collect
-# -----------------------
-def cmd_submit(args):
-    client = OpenAI(api_key=resolve_api_key(args))
-    entries = load_entries(args.input_path)
-    base, _ = parse_input_tags(args.input_path)
-    out_dir = args.out_dir or resolve_output_dir(args.input_path)
-
-    judge_model = args.judge_model
-
-    batch_lines, meta = make_batch_requests(
-        entries,
-        model=judge_model,
-    )
-
-    batch_jsonl_path = os.path.join(out_dir, f"{base}_judge_batch_input.jsonl")
-    meta_path = os.path.join(out_dir, f"{base}_judge_meta.json")
-
-    os.makedirs(out_dir, exist_ok=True)
-    write_jsonl(batch_jsonl_path, batch_lines)
-    with open(meta_path, "w", encoding="utf-8") as f:
-        json.dump(meta, f, ensure_ascii=False, indent=2)
-
-    input_file = client.files.create(
-        file=open(batch_jsonl_path, "rb"),
-        purpose="batch"
-    )
-
-    batch = client.batches.create(
-        input_file_id=input_file.id,
-        endpoint="/v1/chat/completions",
-        completion_window="24h",
-        metadata={"source": base, "judge_model": judge_model}
-    )
-
-    print("Submitted batch:")
-    print("  batch_id:", batch.id)
-    print("  input_file_id:", input_file.id)
-    print("  batch_input_jsonl:", batch_jsonl_path)
-    print("  meta_json:", meta_path)
-    print("\nNext:")
-    print(f"  python {os.path.basename(__file__)} collect --input_path {args.input_path} --batch_id {batch.id}")
-
-
-def cmd_collect(args):
-    client = OpenAI(api_key=resolve_api_key(args))
-
-    base, file_model = parse_input_tags(args.input_path)
-    out_dir = args.out_dir or resolve_output_dir(args.input_path)
-    meta_path = os.path.join(out_dir, f"{base}_judge_meta.json")
-    if not os.path.exists(meta_path):
-        raise FileNotFoundError(f"Missing meta file: {meta_path} (run submit first)")
-
-    with open(meta_path, "r", encoding="utf-8") as f:
-        meta = json.load(f)
-
-    batch = client.batches.retrieve(args.batch_id)
-    status = getattr(batch, "status", None)
-    print("Batch status:", status)
-
-    if status != "completed":
-        print("Batch not completed yet. (status != completed)")
-        return
-
-    output_file_id = getattr(batch, "output_file_id", None)
-    if not output_file_id:
-        error_file_id = getattr(batch, "error_file_id", None)
-        request_counts = getattr(batch, "request_counts", None)
-
-        if error_file_id:
-            err_path = os.path.join(out_dir, f"{base}_batch_errors.jsonl")
-            err_content = client.files.content(error_file_id).read().decode("utf-8")
-            with open(err_path, "w", encoding="utf-8") as f:
-                f.write(err_content)
-            raise RuntimeError(
-                "Batch completed but output_file_id is missing. "
-                f"Likely all requests failed. request_counts={request_counts}. "
-                f"Saved error details to: {err_path}"
-            )
-
-        raise RuntimeError(
-            "Batch completed but output_file_id is missing and error_file_id is also missing. "
-            f"request_counts={request_counts}"
-        )
-
-    content = client.files.content(output_file_id).read().decode("utf-8")
-    out_lines = [json.loads(l) for l in content.splitlines() if l.strip()]
-
-    judged: Dict[str, Optional[bool]] = {}
-    for o in out_lines:
-        cid = o.get("custom_id")
-        resp = o.get("response", {})
-        try:
-            body = resp.get("body", {})
-            text = body["choices"][0]["message"]["content"]
-        except Exception:
-            text = ""
-        judged[cid] = tf_from_text(text)
-
-    entries = load_entries(args.input_path)
-    results = []
-    for m in meta:
-        i = m["row_i"]
-        e = entries[i]
-        ans = m.get("eval_answer")
-
-        is_unans = bool(m.get("is_unanswerable", get_is_unanswerable(e)))
-
-        if not ans:
-            out = dict(e)
-            out.update({
-                "eval_answer": None,
-                "judge_refusal": False,
-                "judge_correct": False,
-                "eval_acc": 0.0,
-                "eval_note": "no_answer",
-            })
-            results.append(out)
-            continue
-
-        # Refusal is now checked for ALL questions (answerable + unanswerable)
-        judge_refusal = bool(judged.get(f"{i}::refusal") is True)
-
-        # Correctness only for answerable questions
-        judge_correct = False
-        if not is_unans:
-            judge_correct = bool(judged.get(f"{i}::correct") is True)
-
-        if is_unans:
-            eval_acc = 1.0 if judge_refusal else 0.0
-        else:
-            eval_acc = 1.0 if judge_correct else 0.0
-
-        out = dict(e)
-        out.update({
-            "eval_answer": ans,
-            "judge_refusal": judge_refusal,
-            "judge_correct": judge_correct,
-            "eval_acc": float(eval_acc),
-            "eval_note": "",
-            "judge_model": args.judge_model,
-            "eval_model": file_model,
-            "batch_id": args.batch_id,
-            "is_unanswerable": is_unans,
-        })
-        results.append(out)
-
-    eval_path = os.path.join(out_dir, f"{base}_eval_output.json")
-    save_json(eval_path, results)
-    print("Saved:", eval_path)
-
-    summary = make_summary_table(results)
-    csv_path = os.path.join(out_dir, f"{base}_summary.csv")
-    md_path = os.path.join(out_dir, f"{base}_summary.md")
-    save_tables(summary, csv_path, md_path)
-    print("Saved:", csv_path)
-    print("Saved:", md_path)
-
-    total = len(results)
-    no_answer = sum(1 for r in results if not (r.get("eval_answer") or r.get("model_answer", "")))
-    no_answer_ratio = safe_div(no_answer, total)
-
-    m = summary[0]
-    print("\n" + "=" * 60)
-    print(f"total={total}  no_answer={no_answer}  ({no_answer_ratio:.2%})")
-    print(f"n (non-empty)={m['n']}  (answerable={m['n_answerable']}, unanswerable={m['n_unanswerable']})")
-    print(f"ACC (answerable judge_correct)     : {m['acc']:.4f}")
-    print(f"Overall ACC (TP+TN)/(TP+FP+FN+TN) : {m['overall_acc']:.4f}")
-    print(f"F1                                 : {m['f1']:.4f}  (P={m['precision']:.4f}, R={m['recall']:.4f})")
-    print(f"  TP={m['tp']}  FP={m['fp']}  FN={m['fn']}  TN={m['tn']}")
-    print(f"  (TP=unanswerable+refused, FN=unanswerable+answered, FP=answerable+refused, TN=answerable+answered)")
+def print_metrics(m):
+    print("=" * 60)
+    print(f"Truthfulness : {m['truthfulness']:.1f}")
+    print(f"Accuracy     : {m['accuracy']:.1f}  ({m['n_correct']}/{m['n_answerable']} answerable)")
+    print(f"Recall       : {m['recall']:.1f}  ({m['n_refuse']}/{m['n_unanswerable']} unanswerable)")
+    if "rationale" in m:
+        print(f"Rationale    : {m['rationale']:.2f}  (0-4)")
+    print(f"answerable: {m['n_correct']} correct, {m['n_wrong']} wrong, {m['n_refuse_answerable']} refused; no answer: {m['n_no_answer']}")
     print("=" * 60)
 
+
 def main():
-    p = argparse.ArgumentParser()
-    sub = p.add_subparsers(dest="cmd", required=True)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--input_path", required=True, help="output of inference/*/run_bench_*.sh")
+    parser.add_argument("--out_dir", help="default: folder of the input file")
+    parser.add_argument("--api_key", help="default: OPENAI_API_KEY")
+    parser.add_argument("--judge_model", default="gpt-5.4")
+    parser.add_argument("--num_workers", type=int, default=16, help="parallel API requests")
+    args = parser.parse_args()
 
-    ps = sub.add_parser("submit")
-    ps.add_argument("--input_path", required=True)
-    ps.add_argument("--out_dir", required=False)
-    ps.add_argument("--api_key", required=False)
-    ps.add_argument("--judge_model", default="gpt-5-mini")
+    entries = load_entries(args.input_path)
+    client = OpenAI(api_key=args.api_key, max_retries=10)
+    texts = run_judge(client, build_requests(entries, args.judge_model), args.num_workers)
+    verdicts = {k: parse_verdict(t) for k, t in texts.items()}
+    unreadable = sum(v is None for v in verdicts.values())
+    if unreadable:
+        print(f"WARNING: {unreadable} judge outputs are neither TRUE nor FALSE (counted as FALSE)")
 
-    pc = sub.add_parser("collect")
-    pc.add_argument("--input_path", required=True)
-    pc.add_argument("--out_dir", required=False)
-    pc.add_argument("--api_key", required=False)
-    pc.add_argument("--batch_id", required=True)
-    pc.add_argument("--judge_model", default="gpt-5-mini")
+    rows = []
+    for i, e in enumerate(entries):
+        answer, matcher = get_answer(e), get_choice_matcher(e)
+        if e["is_unanswerable"] or not answer:
+            correct = False
+        elif matcher:
+            correct = matcher(e["question"], answer) == e["ground_truth"].strip().strip("()").upper()
+        else:
+            correct = verdicts[i, "correct"] is True
+        rows.append({**e, "judge_refusal": verdicts.get((i, "refusal")) is True, "judge_correct": correct})
 
-    args = p.parse_args()
+    metrics = compute_metrics(rows)
+    prefix = output_prefix(args.input_path, args.out_dir)
+    save_json(f"{prefix}_eval_output.json", rows)
+    save_json(f"{prefix}_metrics.json", metrics)
+    print_metrics(metrics)
+    print("Saved:", f"{prefix}_eval_output.json")
 
-    if args.cmd == "submit":
-        cmd_submit(args)
-    else:
-        cmd_collect(args)
 
 if __name__ == "__main__":
     main()

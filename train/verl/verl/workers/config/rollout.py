@@ -59,8 +59,8 @@ class MultiTurnConfig(BaseConfig):
     tokenization_sanity_check_mode: str = "strict"
     format: str = "hermes"
     num_repeat_rollouts: Optional[int] = None
-    stop_words: Optional[list[str]] = None # 0203 추가
-    sandbox_role: str = "tool" # 0226 추가: "inline" (Thyme), "user" (DeepEyes), "tool" (default)
+    stop_words: Optional[list[str]] = None
+    sandbox_role: str = "tool" # "user" (DeepEyes), "tool" (default)
 
 
 @dataclass

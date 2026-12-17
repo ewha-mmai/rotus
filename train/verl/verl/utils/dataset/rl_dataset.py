@@ -139,7 +139,7 @@ class RLHFDataset(Dataset):
         self.return_multi_modal_inputs = config.get("return_multi_modal_inputs", True)
         self.shuffle = config.get("shuffle", False)
         self.seed = config.get("seed")
-        self.system_prompt = config.get("system_prompt", None) # 0207 추가: 학습 데이터 json에 시스템 프롬프트 없을 경우, config에서 지정해서 추가하도록 함
+        self.system_prompt = config.get("system_prompt", None)
         if self.system_prompt:
             try:
                 from verl.trainer.constants import resolve_system_prompt
@@ -247,7 +247,6 @@ class RLHFDataset(Dataset):
 
                 def doc2len(doc) -> int:
                     try:
-                        # 0207 추가: system prompt가 있을 경우 메시지에 추가해서 길이 계산
                         doc_for_len = doc.copy()
                         messages = doc[prompt_key]
                         if self.system_prompt:

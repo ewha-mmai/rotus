@@ -284,7 +284,7 @@ class AgentLoopBase(ABC):
 
             model_inputs = self.processor(
                 text=[raw_prompt],
-                images=images if images else None, # 0207 수정: [] -> None으로 변경해 이미지 없음을 전달
+                images=images if images else None,
                 videos=videos if videos else None,
                 video_metadatas=video_metadatas,
                 return_tensors="pt",
@@ -645,7 +645,7 @@ class AgentLoopWorker:
         current_text = self.tokenizer.decode(input_ids.squeeze(0), skip_special_tokens=True)
         multi_modal_inputs = self.processor(
             text=[current_text],
-            images=images if images else None, # 0207 수정: [] -> None으로 변경해 이미지 없음을 전달
+            images=images if images else None,
             videos=videos if videos else None,
             video_metadatas=video_metadatas,
             return_tensors="pt",

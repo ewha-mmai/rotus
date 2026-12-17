@@ -120,7 +120,6 @@ class ToolAgentLoop(AgentLoopBase):
         )
         self.tool_parser_name = config.actor_rollout_ref.rollout.multi_turn.format
 
-        # 추가
         self.stop_words = config.actor_rollout_ref.rollout.multi_turn.get("stop_words")
         self.sandbox_role = config.actor_rollout_ref.rollout.multi_turn.get("sandbox_role", "tool")
 
@@ -136,13 +135,11 @@ class ToolAgentLoop(AgentLoopBase):
 
     @rollout_trace_op
     async def run(self, sampling_params: dict[str, Any], **kwargs) -> AgentLoopOutput:
-        # 수정
-        # Inject stop words into sampling params so vLLM halts at tool/answer boundaries and preserves them in output
+        # Stop at tool/answer tags and keep them in the output
         if self.stop_words:
             sampling_params = {**sampling_params}
             sampling_params["stop"] = list(self.stop_words)
             sampling_params["include_stop_str_in_output"] = True
-        # 수정 끝
 
         messages = list(kwargs["raw_prompt"])
 
@@ -198,7 +195,6 @@ class ToolAgentLoop(AgentLoopBase):
                     logger.error(f"Invalid state: {state}")
                     state = AgentState.TERMINATED
         finally:
-            # Release all persistent tool sessions accumulated across turns
             await self._release_tool_sessions(agent_data)
 
         # Finalize output
@@ -217,7 +213,7 @@ class ToolAgentLoop(AgentLoopBase):
             response_logprobs=agent_data.response_logprobs[: self.response_length]
             if agent_data.response_logprobs
             else None,
-            num_turns=agent_data.assistant_turns, # 수정: 턴 수를 assistant_turns로 변경
+            num_turns=agent_data.assistant_turns,
             metrics=agent_data.metrics,
             extra_fields={},
         )
@@ -306,7 +302,6 @@ class ToolAgentLoop(AgentLoopBase):
         """Handle the processing tools state: execute tool calls and prepare tool responses."""
         add_messages: list[dict[str, Any]] = []
         new_images_this_turn: list[Any] = None  # Local variable instead of agent_data attribute
-        # 수정: 초기값을 [] -> None으로 변경해 processor에 이미지가 없음을 명확히 전달
 
         tasks = []
         tool_call_names = []
@@ -321,15 +316,7 @@ class ToolAgentLoop(AgentLoopBase):
         # Removed: agent_data.new_images_this_turn = []
         for tool_response, tool_reward, _ in responses:
             # Create message from tool response
-            if tool_response.content: # 수정
-                if (tool_response.image or tool_response.video) and not getattr(self.processor, "image_processor", None):
-                    raise ValueError(
-                        "Multimedia data can only be processed by `processor`, but the processor is None. "
-                        "This error is often caused if you are using a LLM model but your tool returns multimodal "
-                        "data. Please use a vlm as the base model."
-                    )
-                message = {"role": "tool", "content": tool_response.content}
-            elif tool_response.image or tool_response.video:
+            if tool_response.image or tool_response.video:
                 # Multi-modal content with structured format (default: images/videos before text)
                 if not getattr(self.processor, "image_processor", None):
                     raise ValueError(
@@ -361,7 +348,7 @@ class ToolAgentLoop(AgentLoopBase):
                 if isinstance(tool_response.image, list):
                     # Ensure all elements in the list are valid image objects
                     for img in tool_response.image:
-                        if isinstance(img, dict) and "path" in img: # 수정: convert to PIL before passing to processor
+                        if isinstance(img, dict) and "path" in img:
                             img = Image.open(img["path"]).convert("RGB")
                         if img is not None:  # Add a check to ensure the image is not None
                             new_images_this_turn.append(img)  # Using local variable
@@ -384,72 +371,7 @@ class ToolAgentLoop(AgentLoopBase):
             if tool_reward is not None:
                 agent_data.tool_rewards.append(tool_reward)
 
-        # 수정
-        if self.sandbox_role == "inline": # Thyme
-            sandbox_content = []
-            for message in add_messages:
-                content = message.get("content", "")
-                if isinstance(content, list):
-                    sandbox_content.extend(content)
-                elif content:
-                    sandbox_content.append({"type": "text", "text": str(content)})
-
-            if new_images_this_turn and self.processor is not None:
-                fake_messages = [{"role": "assistant", "content": sandbox_content}]
-                raw_text = await self.loop.run_in_executor(
-                    None,
-                    lambda: self.processor.apply_chat_template(
-                        fake_messages,
-                        tokenize=False,
-                        add_generation_prompt=False,
-                    ),
-                )
-
-                # "<|im_start|>assistant\n" prefix, "<|im_end|>\n" suffix
-                role_prefix = "<|im_start|>assistant\n"
-                role_suffix = "<|im_end|>\n"
-                if raw_text.startswith(role_prefix):
-                    raw_text = raw_text[len(role_prefix):]
-                if raw_text.endswith(role_suffix):
-                    raw_text = raw_text[:-len(role_suffix)]
-
-                model_inputs = await self.loop.run_in_executor(
-                    None,
-                    lambda: self.processor(
-                        text=[raw_text],
-                        images=new_images_this_turn,
-                        return_tensors="pt",
-                    ),
-                )
-                response_ids = model_inputs["input_ids"].squeeze(0).tolist()
-                # Remove BOS token if the processor prepended one
-                bos_id = self.tokenizer.bos_token_id
-                if bos_id is not None and response_ids and response_ids[0] == bos_id:
-                    response_ids = response_ids[1:]
-            else:
-                # Text-only: tokenize without special tokens
-                raw_sandbox_text = "".join(
-                    item["text"] for item in sandbox_content
-                    if isinstance(item, dict) and item.get("type") == "text"
-                )
-                response_ids = await self.loop.run_in_executor(
-                    None,
-                    lambda: self.tokenizer.encode(raw_sandbox_text, add_special_tokens=False),
-                )
-
-            # Append sandbox output inline to the last assistant message
-            if agent_data.messages and agent_data.messages[-1]["role"] == "assistant":
-                last_content = agent_data.messages[-1]["content"]
-                if isinstance(last_content, list):
-                    agent_data.messages[-1]["content"].extend(sandbox_content)
-                else:
-                    raw_text_repr = "".join(
-                        item["text"] if item.get("type") == "text" else "<image>"
-                        for item in sandbox_content if isinstance(item, dict)
-                    )
-                    agent_data.messages[-1]["content"] += raw_text_repr
-
-        elif self.sandbox_role == "user": # DeepEyesV2
+        if self.sandbox_role == "user": # DeepEyesV2
             user_messages = [{"role": "user", "content": m.get("content", "")} for m in add_messages]
             agent_data.messages.extend(user_messages)
             response_ids = await self.apply_chat_template(
@@ -476,7 +398,6 @@ class ToolAgentLoop(AgentLoopBase):
                     videos=None,
                     remove_system_prompt=True,
                 )
-        # 수정 끝
 
         if len(agent_data.response_mask) + len(response_ids) >= self.response_length:
             return AgentState.TERMINATED
@@ -534,9 +455,8 @@ class ToolAgentLoop(AgentLoopBase):
         else:
             return AgentState.GENERATING
 
-    # 수정
     async def _release_tool_sessions(self, agent_data: AgentData) -> None:
-        """Release all persistent tool sessions stored in agent_data.extra_fields."""
+        """Release the tool sessions kept in agent_data.extra_fields."""
         keys_to_remove = []
         for key, inst_id in agent_data.extra_fields.items():
             if key.startswith("__tool_session_"):
@@ -554,8 +474,6 @@ class ToolAgentLoop(AgentLoopBase):
         self, tool_call: FunctionCall, tools_kwargs: dict[str, Any], agent_data: AgentData
     ) -> tuple[ToolResponse, float, dict]:
         """Call tool and return tool response.
-        Sessions are persisted across turns via agent_data.extra_fields and released
-        after the full rollout ends (in _release_tool_sessions).
         """
         tool, instance_id = None, None
         try:
@@ -565,8 +483,7 @@ class ToolAgentLoop(AgentLoopBase):
             tool = self.tools[tool_name]
             kwargs = tools_kwargs.get(tool_name, {})
 
-            # Reuse persistent session across turns
-            # # (e.g., variables defined in a previous turn remain accessible)
+            # Reuse the session across turns
             session_key = f"__tool_session_{tool_name}"
             if session_key in agent_data.extra_fields:
                 instance_id = agent_data.extra_fields[session_key]
@@ -589,7 +506,6 @@ class ToolAgentLoop(AgentLoopBase):
                 0.0,
                 {},
             )
-        # 수정 끝
 
         tool_response_text = tool_execution_response.text
         if tool_response_text and len(tool_response_text) > self.max_tool_response_length:

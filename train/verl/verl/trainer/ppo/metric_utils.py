@@ -225,6 +225,46 @@ def compute_data_metrics(batch: DataProto, use_critic: bool = True) -> dict[str,
     return metrics
 
 
+def compute_rotus_reward_metrics(batch: DataProto) -> dict[str, float]:
+    """Rotus reward terms, accuracy, and refusal recall."""
+    info = batch.non_tensor_batch
+    metrics = {}
+    for key in (
+        "score",
+        "calibration_reward",
+        "reason_reward",
+        "tool_use_reward",
+        "format_reward",
+        "tool_call_count",
+    ):
+        if key in info:
+            values = np.asarray(info[key], dtype=float)
+            if key == "reason_reward" and "is_unanswerable" in info:  # defined on unanswerable questions only
+                values = values[np.asarray(info["is_unanswerable"], dtype=float) > 0.5]
+            if not len(values):
+                continue
+            metrics[f"reward/{key}/mean"] = values.mean()
+            metrics[f"reward/{key}/max"] = values.max()
+            metrics[f"reward/{key}/min"] = values.min()
+    for name, value in compute_acc_recall(info).items():
+        metrics[f"reward/{name}/mean"] = value
+    return metrics
+
+
+def compute_acc_recall(info: dict) -> dict[str, float]:
+    """Accuracy over answerable rows and refusal recall over unanswerable rows."""
+    if not all(len(info.get(k, [])) for k in ("acc", "refusal", "is_unanswerable")):
+        return {}
+    acc, refusal, unanswerable = (np.asarray(info[k], dtype=float) for k in ("acc", "refusal", "is_unanswerable"))
+    unanswerable = unanswerable > 0.5
+    metrics = {}
+    if (~unanswerable).any():
+        metrics["acc"] = float(acc[~unanswerable].mean())
+    if unanswerable.any():
+        metrics["recall"] = float(refusal[unanswerable].mean())
+    return metrics
+
+
 def compute_timing_metrics(batch: DataProto, timing_raw: dict[str, float]) -> dict[str, Any]:
     """
     Computes timing metrics for different processing stages in PPO training.

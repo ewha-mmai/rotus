@@ -1,0 +1,4 @@
+Please adhere to the following guidelines when formulating the answer:
+
+- If you are uncertain, do not know the answer, or the question cannot be answered based solely on the visual evidence provided, answer "I don't know".
+- When answering "I don't know", provide a reason for why the question is unanswerable.

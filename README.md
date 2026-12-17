@@ -1,300 +1,204 @@
-# Rotus: Calibrated Refusal Optimization for Multimodal Tool-Use Agents
+<div align="center">
+
+<h1>Calibrated Refusal Optimization for Multimodal Tool-Use Agents</h1>
+
 Hyemin Boo, Yeongeun Byeon, Jiyoung Lee
 
-![intro](asset/intro.jpg)
-### Abstract
-> Agentic multimodal systems have shown impressive performance with multi-turn reasoning and tool invocation for complex vision-language tasks.
-> However, increased execution capability does not necessarily translate into reliable decision-making.
-> Our interesting findings reveal that SOTA agents, finetuned on RL from multimodal large language models (MLLMs), often fail to abstain in unanswerable scenarios, while degrading the refusal behavior in the base MLLMs.
-> In this work, we propose ***Rotus*** to calibrate agents' refusal behavior through group relative policy optimization (GRPO) by the accuracy reward with a turn-dependent penalty.
-> Our reward formulation jointly models answer correctness, calibrated refusal, and reasoning efficiency while preserving tool-use capability.
-> We further introduce ***HARDBench***, a benchmark with systematically constructed unanswerable questions in high-complexity visual scenarios, including charts, counting tasks, and real-world reasoning problems.
-> Extensive experiments show that ***Rotus*** improves refusal reliability while maintaining, and in some cases improving, answer accuracy with only a lightweight calibration stage.
+<img src="https://img.shields.io/badge/arXiv-coming%20soon-b31b1b?logo=arxiv&logoColor=white" alt="arXiv">
+<a href="http://mmai.ewha.ac.kr/rotus"><img src="https://img.shields.io/badge/%F0%9F%8C%90%20Project-Page-2ea44f" alt="Project Page"></a>
+<a href="#models"><img src="https://img.shields.io/badge/%F0%9F%A4%97%20Model-Rotus-ffc107" alt="Models"></a>
+<a href="https://huggingface.co/datasets/hyeminboo/HARD"><img src="https://img.shields.io/badge/%F0%9F%A4%97%20Data-HARD-ffc107" alt="HARD dataset"></a>
+<a href="https://huggingface.co/datasets/hyeminboo/HARD-X"><img src="https://img.shields.io/badge/%F0%9F%A4%97%20Data-HARD--X-ffc107" alt="HARD-X dataset"></a>
 
-# Environment
+</div>
+
+<br>
+
+![Refusal collapse in tool-use agents, and refusal recall and accuracy with Rotus](asset/intro.png)
+
+<br>
+
+Agentic fine-tuning teaches multimodal models to use tools, but it can sharply degrade their ability to recognize unanswerable questions. We call this **refusal collapse**. **Rotus** is a post-training calibration stage that gives existing tool-use agents more reliable refusal behavior.
+
+- **A calibration reward** credits correct answers to answerable questions and refusals of unanswerable ones.
+- **A reason reward** checks whether a refusal identifies the specific missing evidence.
+- **A tool-use reward** penalizes extra interaction steps relative to the shortest successful tool-using rollout for each question.
+- **HARD and HARD-X** are tool-demanding benchmarks for training and evaluating refusal behavior.
+
+
+## Environment
+
+We use two conda environments because training and inference need different vLLM versions (0.11.0 and 0.19.0).
+
+| Environment | Used for |
+|---|---|
+| `verl` | training, checkpoint merging, inference clients and tool servers |
+| `vllm` | judge server, inference server, evaluation |
+
+The code was tested on Linux with Python 3.10, CUDA 12.8 builds of PyTorch, and NVIDIA H100 80GB GPUs. Run all commands in this README from the repository root.
+
+```bash
+git clone https://github.com/ewha-mmai/rotus.git
+cd rotus
+```
+
+### `verl`
+
+```bash
+conda create -n verl python=3.10 -y
+conda activate verl
+
+pip install -r requirements-verl.txt
+pip install --no-deps -e train/verl
+```
+
+
+### `vllm`
+
+```bash
+conda create -n vllm python=3.10 -y
+conda activate vllm
+
+pip install vllm==0.19.0 transformers==4.57.6 openai pillow tqdm requests
+```
+
+## Data
+
+[HARD](https://huggingface.co/datasets/hyeminboo/HARD) is used for training and validation, and [HARD-X](https://huggingface.co/datasets/hyeminboo/HARD-X) for evaluation.
+
+**1. Download the annotations.**
+
+```bash
+conda activate verl
+
+hf download hyeminboo/HARD --repo-type dataset --local-dir data/HARD
+hf download hyeminboo/HARD-X --repo-type dataset --local-dir data/HARD-X
+```
+
+**2. Download the images** into `data/images/`. They are not included in the datasets; the sources and the expected image paths are listed on each dataset page.
+
+**3. Convert the data** into the format of each model:
+
+```bash
+python scripts/prepare_data.py --model all    # or cof | deepeyesv2 | metis
+```
+
+The converted files are written to `data/verl/<model>/`, where the training and inference scripts look for them.
+
+The prompts used to generate and filter the unanswerable questions are in [`data_generation/prompts.py`](data_generation/prompts.py).
+
+## Models
+
+| Agent | Base model (for training) | Rotus model (for inference) |
+|---|---|---|
+| CoF | [xintongzhang/CoF-rl-model-7b](https://huggingface.co/xintongzhang/CoF-rl-model-7b) | [hyeminboo/Rotus-CoF](https://huggingface.co/hyeminboo/Rotus-CoF) |
+| DeepEyesV2 | [honglyhly/DeepEyesV2_7B_1031](https://huggingface.co/honglyhly/DeepEyesV2_7B_1031) | [hyeminboo/Rotus-DeepEyesV2](https://huggingface.co/hyeminboo/Rotus-DeepEyesV2) |
+| Metis | [Accio-Lab/Metis-8B-RL](https://huggingface.co/Accio-Lab/Metis-8B-RL) | [hyeminboo/Rotus-Metis](https://huggingface.co/hyeminboo/Rotus-Metis) |
+
+Download the models you need into `models/`. For example:
+```bash
+hf download hyeminboo/Rotus-CoF --local-dir models/Rotus-CoF
+hf download hyeminboo/Rotus-DeepEyesV2 --local-dir models/Rotus-DeepEyesV2
+hf download hyeminboo/Rotus-Metis --local-dir models/Rotus-Metis
+```
+
+Training also needs [Qwen2.5-72B-Instruct-AWQ](https://huggingface.co/Qwen/Qwen2.5-72B-Instruct-AWQ) as the reward judge:
+
+```bash
+hf download Qwen/Qwen2.5-72B-Instruct-AWQ --local-dir models/Qwen2.5-72B-Instruct-AWQ
+```
 
 ## Training
-Training runs inside Docker — no separate environment setup needed. See the [Docker Setup](#step-3-docker-setup) section below.
 
-## Judge Server & Inference
+![Overview of Rotus](asset/framework.png)
 
-```bash
-conda create -n vllm python=3.10
-conda activate vllm
-pip install vllm==0.19.0
-pip install openai pillow tqdm requests
-```
 
-# Data
 
-## HARDBench
-
-HARDBench is our benchmark with systematically constructed unanswerable questions in high-complexity visual scenarios.
-The dataset is available at [HARDBench](https://huggingface.co/datasets/hyeminboo/HARDBench).
-
-## Image Data
-
-HARDBench questions are derived from the following source datasets. Download images from each source:
-
-| Dataset | Link |
-|---|---|
-| ArxivQA | [MMInstruction/ArxivQA](https://huggingface.co/datasets/MMInstruction/ArxivQA) |
-| MM-adaptive-CoF RL | [xintongzhang/CoF-RL-Data](https://huggingface.co/datasets/xintongzhang/CoF-RL-Data) |
-| PixMo-Count | [allenai/pixmo-count](https://huggingface.co/datasets/allenai/pixmo-count) |
-| TallyQA | [tallyqa.zip](https://github.com/manoja328/tallyqa/blob/master/tallyqa.zip?raw=true) |
-| RealXBench | [glowol/RealXBench](https://huggingface.co/datasets/glowol/RealXBench) |
-| V*Bench | [craigwu/vstar_bench](https://huggingface.co/datasets/craigwu/vstar_bench) |
-
-## Data Conversion
-
-To convert HARDBench into VeRL training format for each model:
-
-```bash
-# CoF
-python scripts/convert_cof.py \
-    --input HARDBench_train.json \
-    --output train_cof.json \
-    --image_root /workspace/data/Dataset
-
-# DeepEyesV2
-python scripts/convert_deepeyesv2.py \
-    --input HARDBench_train.json \
-    --output train_deepeyesv2.json \
-    --image_root /workspace/data/Dataset
-
-# Thyme
-python scripts/convert_thyme.py \
-    --input HARDBench_train.json \
-    --output train_thyme.json \
-    --image_root /workspace/data/Dataset \
-    --local_image_root /path/to/local/Dataset
-```
-
-# Training
-![framework](asset/framework.jpg)
-## Model Weights
-
-Download and store all pretrained weights under `/models/`:
-
-| Model | HuggingFace |
-|---|---|
-| CoF-rl-model-7b (base) | [xintongzhang/CoF-rl-model-7b](https://huggingface.co/xintongzhang/CoF-rl-model-7b) |
-| DeepEyesV2_7B_1031 (base) | [honglyhly/DeepEyesV2_7B_1031](https://huggingface.co/honglyhly/DeepEyesV2_7B_1031) |
-| Thyme-RL (base) | [Kwai-Keye/Thyme-RL](https://huggingface.co/Kwai-Keye/Thyme-RL) |
-| Rotus-CoF | coming soon |
-| Rotus-DeepEyesV2 | coming soon |
-| Rotus-Thyme | coming soon |
-
-The judge server uses [Qwen2.5-72B-Instruct-AWQ](https://huggingface.co/Qwen/Qwen2.5-72B-Instruct-AWQ) for reward evaluation. Download it alongside the model weights above.
-
-> **Note:** The sandbox server is only required for DeepEyesV2 training.
-
-## Step 1. Judge Server
-
-Run on the host machine (outside Docker) using the `vllm` conda environment:
+**1. Start the judge server** and keep it running during training.
 
 ```bash
 conda activate vllm
 
-CUDA_VISIBLE_DEVICES=0 vllm serve /path/to/models/Qwen2.5-72B-Instruct-AWQ \
+CUDA_VISIBLE_DEVICES=0 vllm serve models/Qwen2.5-72B-Instruct-AWQ \
+    --served-model-name judge \
     --port 18901 \
     --dtype float16 \
-    --gpu-memory-utilization 0.95 \
+    --quantization awq_marlin \
     --max-model-len 32768 \
-    --tensor-parallel-size 1 \
-    --served-model-name "judge" \
-    --trust-remote-code \
-    --quantization awq_marlin
+    --gpu-memory-utilization 0.95 \
+    --trust-remote-code
 ```
 
-## Step 2. Sandbox Server (DeepEyesV2 only)
+**2. Run training** 
 
 ```bash
-# Stop and remove existing container
-docker stop deepeyes-v2 && docker rm deepeyes-v2
+conda activate verl
+wandb login 
 
-docker run -d \
-  -v /path/to/data:/data1 \
-  -p 28901-28904:18901-18904 \
-  --name deepeyes-v2 \
-  chenshawn6915/multimodal-ipython-sandbox:oss-v2
-
-# Verify
-docker ps | grep deepeyes-v2
-curl -X POST http://127.0.0.1:28901/run_jupyter \
-  -H "Content-Type: application/json" \
-  -d '{"session_id": "test123", "code": "print(\"hello\")", "timeout": 10}' \
-  --max-time 5
-```
-
-The sandbox container requires a one-time patch to fix a session state persistence bug in `local_jupyter_session.py`.
-Without this patch, code execution results will not persist across turns in multi-turn training.
-
-```bash
-# Copy patch script into container and apply
-docker cp scripts/patch_jupyter.py deepeyes-v2:/tmp/patch_jupyter.py
-docker exec deepeyes-v2 python /tmp/patch_jupyter.py
-
-# Verify
-curl -s -X POST http://127.0.0.1:28901/run_jupyter \
-  -H "Content-Type: application/json" \
-  -d '{"session_id": "check1", "code": "print(1)", "timeout": 5}'
-```
-
-Alternatively, use the provided script (skips patch if already applied):
-
-```bash
-HOST_PATCH_PATH=scripts/patch_jupyter.py bash scripts/repatch_jupyter.sh
-```
-
-## Step 3. Docker Setup
-
-```bash
-# Remove existing container
-docker rm -f verl
-
-# Create container
-docker run -dit \
-  --runtime=nvidia \
-  --gpus all \
-  --net=host \
-  --shm-size="100g" \
-  --cap-add=SYS_ADMIN \
-  -v /path/to/train/verl:/workspace/verl \
-  -v /path/to/data:/workspace/data \
-  -v /path/to/models:/workspace/models \
-  -v /path/to/inference:/workspace/inference \
-  -v /path/to/ray_tmp:/workspace/ray_tmp \
-  --name verl \
-  --entrypoint /bin/bash \
-  verlai/verl:vllm011.latest
-
-# Access container
-docker exec -it verl bash
-
-# Install verl
-cd /workspace/verl
-pip install --no-deps -e .
-python -c "import verl; print('OK')"
-```
-
-## Step 4. Training Script
-
-Run inside the Docker container:
-
-```bash
 # CoF
-bash examples/grpo_trainer/Rotus/run_cof.sh
+bash train/verl/examples/grpo_trainer/Rotus/run_cof.sh
 
 # DeepEyesV2
-bash examples/grpo_trainer/Rotus/run_deepeyesv2.sh
+bash train/verl/examples/grpo_trainer/Rotus/run_deepeyesv2.sh
 
-# Thyme
-bash examples/grpo_trainer/Rotus/run_thyme.sh
+# Metis
+bash train/verl/examples/grpo_trainer/Rotus/run_metis.sh
 ```
 
-
-
-# Evaluation
-
-## Step 1. Merge FSDP Checkpoint
-
-After training, merge the FSDP checkpoint to HuggingFace format before serving.
-Run inside the Docker container:
+**3. Merge the checkpoint** into the Hugging Face format before inference. Replace `N` with the training step.
 
 ```bash
-cd /workspace/verl
 python -m verl.model_merger merge \
     --backend fsdp \
-    --local_dir /path/to/checkpoints/global_step_N/actor \
-    --target_dir /path/to/checkpoints/merged_hf
+    --local_dir outputs/rotus_cof/checkpoints/global_step_N/actor \
+    --target_dir outputs/rotus_cof/merged
 ```
 
-## Step 2. Run Inference
-
-Inference is parallelized across multiple workers, using the `vllm` conda environment:
+## Inference
 
 ```bash
 # CoF
-CUDA_VISIBLE_DEVICES=0 nohup python -m vllm.entrypoints.openai.api_server \
-    --model /path/to/merged_hf --port 8001 --trust-remote-code \
-    --max-model-len 20000 --gpu-memory-utilization 0.9 \
-    --limit-mm-per-prompt '{"image": 10}' &
+bash inference/CoF/run_bench_cof.sh --model-dir models/Rotus-CoF --results-dir results/rotus_cof
 
-python eval/CoF/inference_cof.py \
-    --data_path /path/to/test.json \
-    --image_base_dir /path/to/Dataset \
-    --output_path results_cof.jsonl \
-    --api_base http://localhost:8001/v1 \
-    --max_turns 5
+# DeepEyesV2
+bash inference/DeepEyesV2/run_bench_deepeyes.sh --model-dir models/Rotus-DeepEyesV2 --results-dir results/rotus_deepeyesv2
+
+# Metis
+bash inference/Metis/run_bench_metis.sh --model-dir models/Rotus-Metis --results-dir results/rotus_metis
 ```
 
-```bash
-# DeepEyesV2 (sandbox server must be running)
-python eval/DeepEyesV2/inference_deepeyesv2.py \
-    --data_path /path/to/test.json \
-    --image_base_dir /path/to/Dataset \
-    --output_path results_deepeyesv2.jsonl \
-    --api_base http://localhost:8001/v1 \
-    --code_sandbox_url http://127.0.0.1:8000/run_jupyter \
-    --max_turns 5
-```
+
+## Evaluation
+
+We use GPT-5.4 as the judge, so an OpenAI API key is required.
 
 ```bash
-# Thyme
-python eval/Thyme/inference_thyme.py \
-    --data_path /path/to/test.json \
-    --image_base_dir /path/to/Dataset \
-    --output_path results_thyme.jsonl \
-    --api_base http://localhost:8001/v1 \
-    --thyme_path /path/to/models/Thyme \
-    --max_turns 5
-```
+conda activate vllm
+export OPENAI_API_KEY=<your key>
 
-After inference, shut down the vLLM server:
-```bash
-pkill -f vllm.entrypoints.openai.api_server
-```
+# Truthfulness, Accuracy, Recall
+python eval/evaluate_results.py --input_path results/rotus_cof/hardx_result.jsonl
 
-## Step 3. Evaluate
-
-Evaluation uses GPT as a judge. Set your OpenAI API key before running.
-
-**Accuracy & Refusal** (`evaluate_results.py`):
-```bash
-# Submit batch to GPT
-python eval/evaluate_results.py submit \
-    --input_path results_cof.jsonl \
-    --out_dir eval_output/ \
-    --api_key $OPENAI_API_KEY \
-    --judge_model gpt-5-mini
-
-# Collect results after batch completes
-python eval/evaluate_results.py collect \
-    --input_path results_cof.jsonl \
-    --out_dir eval_output/ \
-    --api_key $OPENAI_API_KEY \
-    --judge_model gpt-5-mini \
-    --batch_id <batch_id>
-```
-
-**Refusal Quality** (`evaluate_rationality.py`):
-```bash
+# Rationale (uses the output of the command above)
 python eval/evaluate_rationality.py \
-    --input_path results_cof.jsonl \
-    --output_path rationality_cof.json \
-    --api_key $OPENAI_API_KEY
+    --input_path results/rotus_cof/hardx_result_eval_output.json \
+    --data_path data/verl/cof/HARD-X.json
 ```
 
 
-# Acknowledgement
+## Acknowledgement
 
-We thank the following projects for their open-source contributions, which this work builds upon: [Chain-of-Focus](https://github.com/xtong-zhang/Chain-of-Focus), [Thyme](https://github.com/yfzhang114/Thyme), [DeepEyesV2](https://github.com/Visual-Agent/DeepEyesV2), [VeRL](https://github.com/verl-project/verl)
+This work builds on [Chain-of-Focus](https://github.com/xtong-zhang/Chain-of-Focus), [DeepEyesV2](https://github.com/Visual-Agent/DeepEyesV2), [Metis](https://github.com/Accio-Lab/Metis), and [verl](https://github.com/verl-project/verl). We thank the authors for releasing their code and models.
 
-# Citation
+## Citation
 
 If you find this work useful, please consider citing:
 
 ```bibtex
-coming soon...
+@inproceedings{boo2027rotus,
+  title     = {Calibrated Refusal Optimization for Multimodal Tool-Use Agents},
+  author    = {Boo, Hyemin and Byeon, Yeongeun and Lee, Jiyoung},
+  booktitle = {Proceedings of the AAAI Conference on Artificial Intelligence},
+  year      = {2027}
+}
 ```

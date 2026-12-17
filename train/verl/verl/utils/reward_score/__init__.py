@@ -145,9 +145,7 @@ def default_compute_score(
         if reward_fn in ["hm_v5", "hm_v5_trainverl"]:
             res = _compute_hm_v5(solution_str, ground_truth, extra_info, kwargs.get("prompt", ""))
         else:
-            from . import rotus
-
-            res = rotus.compute_score(solution_str, ground_truth, extra_info)
+            raise NotImplementedError(f"Reward function is not implemented for {data_source=}")
 
     else:
         reward_fn = (extra_info or {}).get("general_qa_reward_fn", "")

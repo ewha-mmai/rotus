@@ -264,12 +264,24 @@ class JupyterTool(BaseTool):
 
         return ToolResponse(text=response_text), 0.0, {}
 
-    def _get_backend_url(self, session_id: str) -> str:
-        """Select backend URL consistently based on session_id hash (avoids nginx round-robin session mismatch)."""
+    def _get_backend_base_url(self, session_id: str) -> str:
+        """Select the backend base URL from the session_id hash."""
         if self.backend_urls:
             idx = int(hashlib.md5(session_id.encode()).hexdigest(), 16) % len(self.backend_urls)
-            return self.backend_urls[idx].rstrip("/") + "/run_jupyter"
-        return self.jupyter_url
+            return self.backend_urls[idx].rstrip("/")
+        return self.jupyter_url.rsplit("/run_jupyter", 1)[0]
+
+    def _get_backend_url(self, session_id: str) -> str:
+        """Select backend URL consistently based on session_id hash (avoids nginx round-robin session mismatch)."""
+        return self._get_backend_base_url(session_id) + "/run_jupyter"
+
+    def _clear_remote_session(self, session_id: str) -> None:
+        """Ask the server to drop this session's kernel."""
+        url = self._get_backend_base_url(session_id) + "/clear_session"
+        try:
+            requests.post(url, json={"session_id": session_id}, timeout=self.request_timeout)
+        except requests.exceptions.RequestException as e:
+            logger.warning(f"[JupyterTool] Failed to clear remote session {session_id}: {e}")
 
     def _request_jupyter_execution(
         self, session_id: str, code: str, timeout: int = None
@@ -362,6 +374,8 @@ class JupyterTool(BaseTool):
         return 0.0
 
     async def release(self, instance_id: str, **kwargs) -> None:
-        """Release the session instance."""
+        """Release the session instance and its kernel on the server."""
         if instance_id in self._instance_dict:
+            session_id = self._instance_dict[instance_id]["session_id"]
+            self._clear_remote_session(session_id)
             del self._instance_dict[instance_id]

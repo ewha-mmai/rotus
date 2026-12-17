@@ -1,0 +1,22 @@
+tools:
+  - class_name: "verl.tools.jupyter_tool.JupyterTool"
+    config:
+      type: "native"
+      # Server: verl.tools.utils.local_kernel_pool_server (started by run_deepeyesv2.sh)
+      jupyter_url: "${oc.env:LOCAL_KERNEL_POOL_URL}/run_jupyter"
+      default_timeout: 200
+      request_timeout: 240
+      max_images_per_round: 10
+      enable_image_init: true
+    tool_schema:
+      type: "function"
+      function:
+        name: "python_interpreter"
+        description: "A tool for executing Python code with image processing capabilities."
+        parameters:
+          type: "object"
+          properties:
+            code:
+              type: "string"
+              description: "The Python code to execute."
+          required: ["code"]

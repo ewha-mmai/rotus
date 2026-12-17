@@ -160,7 +160,6 @@ class GptOssToolParser(ToolParser):
 
         return content, function_calls
 
-# 추가
 @ToolParser.register("code_block")
 class CodeBlockParser(ToolParser):
     """
@@ -169,9 +168,6 @@ class CodeBlockParser(ToolParser):
 
     def __init__(self, tokenizer) -> None:
         super().__init__(tokenizer)
-        # Regex to capture code blocks.
-        # Group 1: Markdown style ```python ... ```
-        # Group 2: XML style <code> ... </code>
         self.code_block_regex = regex.compile(r"```python\s*(.*?)\s*```|<code>\s*(.*?)\s*</code>", regex.DOTALL | regex.IGNORECASE)
 
     async def extract_tool_calls(self, responses_ids: list[int]) -> tuple[str, list[FunctionCall]]:
@@ -200,4 +196,3 @@ class CodeBlockParser(ToolParser):
         content = self.code_block_regex.sub("", text)
 
         return content, function_calls
-# 추가 끝
