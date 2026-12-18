@@ -34,7 +34,7 @@ nav{display:flex;justify-content:flex-start;gap:4px 24px;flex-wrap:wrap;padding:
 nav a{color:#e9dfec;text-decoration:none;font-size:15px;font-weight:500;padding:8px 0}nav a:hover{color:#fff;text-decoration:underline;text-underline-offset:5px}
 .hero{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(28px,3.8vw,52px);align-items:center}
 h1{font-size:clamp(30px,3.3vw,44px);line-height:1.06;font-weight:700;letter-spacing:-.02em;text-wrap:balance}
-.who{margin-top:22px;font-size:18px;font-weight:600}.who+p{color:#dccfe0;font-size:16px}
+.who{margin-top:22px;font-size:18px;font-weight:600}.who a{color:inherit;text-decoration:underline;text-decoration-color:#ffffff66;text-underline-offset:4px}.who a:hover{text-decoration-color:currentColor}.who+p{color:#dccfe0;font-size:16px}
 .tag{margin-top:20px;color:#f1e9f3;max-width:52ch}
 .links{display:flex;flex-wrap:wrap;gap:10px;margin-top:26px}
 .links a,.links span{display:inline-flex;align-items:center;min-height:44px;padding:8px 15px;border-radius:10px;font-size:15px;font-weight:600;text-decoration:none}
@@ -178,7 +178,7 @@ footer{padding:28px max(5vw,16px);background:var(--deep);color:#e9dfec;font-size
 <div class="hero">
  <div>
   <h1>Calibrated Refusal <br class="w">Optimization for Multimodal <br class="w"><span class="nb">Tool-Use</span> Agents</h1>
-  <p class="who">Hyemin Boo, Yeongeun Byeon, Jiyoung Lee*</p><p>Ewha Womans University · AAAI 2027<br><span style="font-size:14.5px">*Corresponding author</span></p>
+  <p class="who"><a href="https://hyeminboo.github.io/">Hyemin Boo</a>, Yeongeun Byeon, Jiyoung Lee*</p><p>Ewha Womans University · AAAI 2027<br><span style="font-size:14.5px">*Corresponding author</span></p>
   <div class="links"><span>arXiv (coming soon)</span><a href="https://github.com/ewha-mmai/rotus">Code</a><a href="https://github.com/ewha-mmai/rotus#models">Models</a><a href="https://huggingface.co/datasets/hyeminboo/HARD">HARD</a><a href="https://huggingface.co/datasets/hyeminboo/HARD-X">HARD-X</a></div>
  </div>
  <div class="ask">
@@ -210,7 +210,7 @@ footer{padding:28px max(5vw,16px);background:var(--deep);color:#e9dfec;font-size
 <section class="band mist" id="method"><div class="in">
  <h2><span class="hx">Rotus</span> rewards the right decision, <br class="d">the right reason and an efficient search</h2>
  <p>Rotus scores each rollout on whether to answer or refuse, why, and how efficiently it used tools. <br class="d">It continues training an existing agent with GRPO and needs no new demonstrations.</p>
- <div class="paper scroll" id="figbox"><div class="fig"><img loading="lazy" decoding="async" src="static/framework.webp" width="2000" height="574" alt="Rotus training framework: an agent generates several rollouts for one image and question, and each rollout is scored with the calibration, reason, tool-use and format rewards.">
+ <div class="paper scroll" id="figbox"><div class="fig"><img loading="lazy" decoding="async" srcset="static/framework_1x.webp 1x, static/framework.webp 2x" src="static/framework.webp" width="2000" height="574" alt="Rotus training framework: an agent generates several rollouts for one image and question, and each rollout is scored with the calibration, reason, tool-use and format rewards.">
   <svg viewBox="0 0 2000 574" aria-hidden="true"><g id="ring"></g><g id="hot"></g><g id="tags"></g></svg></div></div>
  <div class="rw">
   <div class="lil"><h3><button aria-pressed="false"><span class="k">1</span>Calibration reward</button><i>R<sub>cal</sub></i></h3><p>Gives equal credit to a correct answer on an answerable question and a refusal on an unanswerable one.</p></div>
@@ -260,6 +260,8 @@ footer{padding:28px max(5vw,16px);background:var(--deep);color:#e9dfec;font-size
 <script>
 {
 const $=i=>document.getElementById(i);
+/* images come in sizes made for how wide they are shown (_1x, _2x) so the browser never has to shrink a big file a lot, which makes thin lines and small text look broken */
+const SZ={"framework":[1],"x_tea":[1,2],"x_tea_c":[1,2],"x_yurt":[1,2],"x_yurt_c":[1],"x_backpack":[1,2],"x_car":[1,2],"x_car_c":[1,2],"x_people":[1],"x_teddy":[1],"x_sticks":[1,2],"x_hexagons":[1],"c_monkey":[1,2],"c_monkey_z1":[1,2],"c_monkey_z2":[1,2],"c_mush":[1],"p_fold":[1,2],"p_fold_r":[1,2],"p_fold_b":[1],"p_menu":[1],"p_news_full":[1],"p_news1":[1,2]},SS=f=>SZ[f]?`srcset="${SZ[f].map(k=>`static/${f}_${k}x.webp ${k}x`).join(', ')}, static/${f}.webp ${SZ[f].length+1}x"`:'';
 /* Figure 1(b, c) */
 const base={CoF:'Qwen2.5-VL-7B',DeepEyesV2:'Qwen2.5-VL-7B',Metis:'Qwen3-VL-8B'},stages=['','After SFT','After RL','+Rotus'],cols=['#c9ccd3','#e0d5e4','#b5a3b9','#7c6684'];
 const bars=(id,d)=>$(id).innerHTML=d.map(([n,v])=>`<div><h4>${n}</h4>${v.map((x,i)=>`<div class="bar${i==3?' me':''}"><span>${stages[i]||base[n]}</span><div><i style="width:calc(var(--u)*${x});background:${cols[i]}"></i><b>${x.toFixed(1)}</b></div></div>`).join('')}</div>`).join('');
@@ -293,7 +295,7 @@ const ex=[
 const CR={tea:[555/616,.641,[16.94,94.48,19.82,5.52],'width:calc(var(--h)*.641);height:calc(var(--h)*.198);bottom:calc((100cqh - var(--h))/2)'],
 yurt:[760/506,0,[15.06,37.09,8.53,4.52],'left:2.13%;top:64.33%;width:61.33%;height:32.47%'],
 car:[760/1013,.6895,[44.71,86.51,15.83,3.39],'width:calc(var(--h)*.6895);height:calc(var(--h)*.197);bottom:calc((100cqh - var(--h))/2 + var(--h)*.136)']};
-const pic=f=>{const im=`<img decoding="async" src="static/x_${f}.webp" alt="Image for the question">`,d=CR[f];if(!d)return im;const[r,w,b,st]=d,c=`<img loading="lazy" decoding="async" class="cr" src="static/x_${f}_c.webp" alt="Enlarged view of the region in the red box" style="${st}">`;
+const pic=f=>{const im=`<img decoding="async" ${SS('x_'+f)} src="static/x_${f}.webp" alt="Image for the question">`,d=CR[f];if(!d)return im;const[r,w,b,st]=d,c=`<img decoding="async" class="cr" ${SS('x_'+f+'_c')} src="static/x_${f}_c.webp" alt="Enlarged view of the region in the red box" style="${st}">`;
 return`<div class="im"><div style="--r:${r};--w:${w}"><span>${im}<i style="left:${b[0]}%;top:${b[1]}%;width:${b[2]}%;height:${b[3]}%"></i>${w?'':c}</span>${w?c:''}</div></div>`};
 $('gal').innerHTML=ex.map(([t,s,f,q,o,a,c])=>`<article class="card"><div class="top"><span class="pill n">${t}</span><em>${s}</em></div>${pic(f)}<p class="qq">Q. ${q}</p>${c?`<p>${c.split('|').map(x=>`<span class="nb">${x}</span>`).join(' &ensp;')}</p>`:''}<p><em>Original Q. ${o}</em></p><p class="ans">A. ${a}</p></article>`).join('');
 const gl=$('gal'),beh=()=>matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth',step=()=>gl.firstChild.offsetWidth+14,per=()=>Math.max(1,Math.round(gl.clientWidth/step()));
@@ -346,10 +348,10 @@ $('gen').innerHTML=[['OCRBench',78.8,84.1],['CharXiv (descriptive)',69.8,75.2],[
 
 /* Paired examples: verbatim excerpts, "…" marks omitted text */
 const T=(t,x)=>`<p><code>&lt;${t}&gt;</code> ${x} <code>&lt;/${t}&gt;</code></p>`,PY=x=>`<p><code>&lt;code&gt;</code><span class="py">${x}</span><code>&lt;/code&gt;</code></p>`,OUT=x=>`<p><code>Output:</code> ${x}</p>`,
- turn=(n,...h)=>`<div class="turn"><div>${h.join('')}</div><small>Turn ${n}</small></div>`,zoom=(f,w,h)=>`<div class="tool">${T('tool_call','image_zoom_in_tool')}<img loading="lazy" decoding="async" src="static/${f}.webp" width="${w}" height="${h}" alt="Region returned by the zoom-in tool"></div>`,
+ turn=(n,...h)=>`<div class="turn"><div>${h.join('')}</div><small>Turn ${n}</small></div>`,zoom=(f,w,h)=>`<div class="tool">${T('tool_call','image_zoom_in_tool')}<img loading="lazy" decoding="async" ${SS(f)} src="static/${f}.webp" width="${w}" height="${h}" alt="Region returned by the zoom-in tool"></div>`,
  B=x=>`<b class="b">${x}</b>`,X=x=>`<b class="r">${x}</b>`;
 const C=[
-['CoF',`<img loading="lazy" decoding="async" src="static/p_fold.webp" width="272" height="164" alt="An unfolded carton at the upper left and four candidate cubes, A to D, below it">`,
+['CoF',`<img loading="lazy" decoding="async" srcset="static/p_fold_1x.webp 1x, static/p_fold_2x.webp 2x, static/p_fold.webp 3x" src="static/p_fold.webp" width="272" height="164" alt="An unfolded carton at the upper left and four candidate cubes, A to D, below it">`,
  [`… the outer surface of the carton is displayed ${B('on the left')}, and you need to determine which of the following options can be folded from it.<br><span class="small">(A) picture A &nbsp;(B) picture B<br>(C) picture C &nbsp;(D) picture D</span>`,'D'],
  [`Which one picture can be folded from the ${X('inner surface displayed on the right')}?<br><span class="small">(A) Picture A &nbsp;(B) Picture B<br>(C) Picture C &nbsp;(D) Picture D</span>`,`… the question refers to an inner-surface pattern displayed on the right side of the image, but <b>no such pattern is present</b> in that area. …`],
  turn(1,T('think',`To determine which of the four options can be folded from the given outer surface of the carton, I need to analyze the spatial arrangement of the faces in the image on the left. … The net reveals that the cube has a specific pattern of faces, including a large square face and several smaller triangular faces. I then compare this pattern with the four options provided. ${X('Option A')} shows a cube with a large square face and several smaller triangular faces, which ${X('matches the pattern observed in the net')}. … Therefore, the correct answer is A.`),T('answer',X('A'))),
@@ -357,7 +359,7 @@ const C=[
  turn(1,T('think',`… However, the inner surface is not immediately clear, so I need to explore step by step. First, I ${X('locate the inner surface on the right side of the image')}, … I zoom in on this area to obtain a refined visual embedding.`),zoom('p_fold_b',84,80))+turn(2,T('think',`${X('This reveals the inner surface of the cube')}. … I notice that Picture D has a similar cross shape with a central square and four triangular sections extending from the corners, which matches the pattern of the inner surface. Therefore, the correct answer is D.`),T('answer',X('D'))),
  turn(1,T('think',`The question asks which picture can be folded from the inner surface displayed on the right. This requires analyzing the inner surface in the image and comparing it with the given options. However, ${B('the inner surface is not directly visible')} in the initial image, so I need to explore step by step.`),T('answer',`${B('There is no direct visual information')} in the initial image to determine which picture can be folded from the inner surface displayed on the right. Therefore, I cannot directly determine the answer based on the current image.`)),
  'The CoF +Rotus response to the answerable question is sampled at temperature 0.7. With greedy decoding, the agent refuses this question.'],
-['DeepEyesV2',`<img loading="lazy" decoding="async" class="big" src="static/p_menu.webp" width="250" height="348" alt="A handwritten restaurant menu with plum tomato, garlic crayfish, chocolate pudding and lemon tea, with prices and ingredients">`,
+['DeepEyesV2',`<img loading="lazy" decoding="async" class="big" srcset="static/p_menu_1x.webp 1x, static/p_menu.webp 2x" src="static/p_menu.webp" width="250" height="348" alt="A handwritten restaurant menu with plum tomato, garlic crayfish, chocolate pudding and lemon tea, with prices and ingredients">`,
  [`Does the menu include ${B('beef')}?`,'No'],
  [`Does the menu include ${X('caffeine')}?`,`… the menu <b>does not provide any information about caffeine content</b>. Because the presence of caffeine is not explicitly indicated, it cannot be determined from the available visual evidence whether the menu includes caffeine.`],
  turn(1,T('think',`The user is asking whether the menu includes beef. I need to carefully examine the dishes listed on the menu to check if any of them contain beef. …`),PY(`# Display the full menu for detailed analysis
@@ -381,7 +383,7 @@ print("- Garlic Crayfish: No")
 print("- Chocolate pudding: No (chocolate may have trace amounts, but not listed)")
 print("- Lemon Tea: No")`),OUT('… - Lemon Tea: No'))+turn(2,T('think',`Based on the detailed analysis of the ingredients of each dish in the menu, ${B('none of the dishes explicitly list caffeine')} as an ingredient. …`),T('answer',`${B('There is no information in the menu about caffeine')} being included in any of the dishes or beverages. …`)),
  '<span class="pc">Hover over the menu to enlarge it.</span>'],
-['Metis',`<img loading="lazy" decoding="async" class="big" src="static/p_news_full.webp" width="240" height="320" alt="A full newspaper page with three columns of dense text"><img loading="lazy" decoding="async" class="z" src="static/p_news1.webp" width="250" height="40" style="margin-top:8px" alt="Enlarged first row of the middle column, which reads PAID ADVERTISEMENT">`,
+['Metis',`<img loading="lazy" decoding="async" class="big" srcset="static/p_news_full_1x.webp 1x, static/p_news_full.webp 2x" src="static/p_news_full.webp" width="240" height="320" alt="A full newspaper page with three columns of dense text"><img loading="lazy" decoding="async" class="z" srcset="static/p_news1_1x.webp 1x, static/p_news1_2x.webp 2x, static/p_news1.webp 3x" src="static/p_news1.webp" width="250" height="40" style="margin-top:8px" alt="Enlarged first row of the middle column, which reads PAID ADVERTISEMENT">`,
  [`What is the ${B('English word')} in the first row of the middle column?`,'PAID ADVERTISEMENT'],
  [`What is the ${X('colored text')} in the first row of the middle column?`,`… The first row of the middle column contains ordinary black printed text, with <b>no clearly identifiable colored text</b>. …`],
  turn(1,T('reason',`The middle column of the document contains the heading ${X('"2.4 STRIKES" in the first row')}. The English word in that row is "STRIKES".`),T('answer',X('STRIKES'))),
@@ -390,11 +392,11 @@ print("- Lemon Tea: No")`),OUT('… - Lemon Tea: No'))+turn(2,T('think',`Based o
  turn(1,T('reason',`The first row of the middle column contains the text "2.4 STRIKES", which is printed in bold black font, not colored in any other hue like red or blue. However, the question asks for “colored text”, and ${B('there is no visibly colored text in that row')} — it’s simply black text on a light background. Thus, there is no colored text in that row.`),T('answer',`${B('There is no colored text')} in the first row of the middle column.`)),
  'Only the top part of the page is shown, and the framed row is enlarged here for readability. The agent sees the full original image.']];
 /* the two one-question cases: each agent's greedy output on the same unanswerable question */
-const PYI=(x,f,w,h)=>`<div class="tool">${PY(x)}<img loading="lazy" decoding="async" src="static/${f}.webp" width="${w}" height="${h}" alt="Region returned by the crop"></div>`;
+const PYI=(x,f,w,h)=>`<div class="tool">${PY(x)}<img loading="lazy" decoding="async" ${SS(f)} src="static/${f}.webp" width="${w}" height="${h}" alt="Region returned by the crop"></div>`;
 const MQ=`<span class="pill">Unanswerable</span><p><b>Question:</b> What is ${X('the monkey')} next to the tallest building holding in its hand?</p><p><b>Reference reason:</b> <i>… However, <b>no monkey can be identified</b> next to the tallest building. … none of them appears to be a monkey. …</i></p>`,
  UQ=`<span class="pill">Unanswerable</span><p><b>Question:</b> The picture shows 2 mushrooms. What is the difference between ${X('their weights')}?<br><span class="small">(A) 2 &nbsp;(B) 4 &nbsp;(C) 5 &nbsp;(D) 7</span></p><p><b>Reference reason:</b> <i>… Although the heights of the mushrooms can be compared using the scale, <b>no information about their weights is provided</b>. …</i></p>`;
 const C2=[
-['The missing monkey',`<img loading="lazy" decoding="async" class="big" src="static/c_monkey.webp" width="238" height="159" alt="A large domed museum building with a statue in front of it and a garden of trimmed trees. There is no monkey.">`,MQ,[
+['The missing monkey',`<img loading="lazy" decoding="async" class="big" srcset="static/c_monkey_1x.webp 1x, static/c_monkey_2x.webp 2x, static/c_monkey.webp 3x" src="static/c_monkey.webp" width="238" height="159" alt="A large domed museum building with a statue in front of it and a garden of trimmed trees. There is no monkey.">`,MQ,[
  ['CoF',turn(1,T('think',`… I need to locate the monkey in the image. However, the monkey is not immediately visible in the initial view. … I then ${X('locate the monkey')} within this bounding box, …`),zoom('c_monkey_z1',80,80))+turn(2,T('think',`This reveals that ${X('the monkey is holding a banana')} in its hand.`),T('answer',X('banana'))),
   turn(1,T('think',`The question asks about a monkey next to the tallest building holding something in its hand, but ${B('the image does not contain any monkeys')} or such details. Therefore, it is not possible to determine the answer from the image alone.`),T('answer',`${B('There is no monkey visible')} in the image, so it is not possible to determine what it might be holding.`))],
  ['DeepEyesV2',turn(1,T('think',`… To get a clearer view of ${X('the monkey and the item it is holding')}, we need to crop the area around the monkey to examine the details.`),PYI('cropped_image = image_1.crop(crop_box)','c_monkey_z2',140,80))+turn(2,T('think',`… ${X('the monkey appears to be holding a staff')} or a similar object. The staff has a distinct shape, …`),T('answer',`${X('The monkey is holding a staff')} in its hand.`)),
@@ -402,7 +404,7 @@ const C2=[
  ['Metis',turn(1,T('reason',`… Near the tallest part of the building, there is ${X('a statue of a monkey')} (or possibly a figure resembling a monkey) … ${X('it appears to be holding a staff')} or rod, …`),T('answer',X('staff'))),
   turn(1,T('reason',`${B('The image does not contain a monkey')} next to the tallest building. … ${B('there is no monkey visible at all')}. …`),T('answer',`${B('There is no monkey')} in the image.`))]],
  'Greedy decoding. <span class="pc">Hover over the photo to enlarge it.</span>'],
-['Mushroom weights',`<img loading="lazy" decoding="async" src="static/c_mush.webp" width="174" height="200" alt="Two red mushrooms of different heights next to a vertical scale from 0 to 12">`,UQ,[
+['Mushroom weights',`<img loading="lazy" decoding="async" srcset="static/c_mush_1x.webp 1x, static/c_mush.webp 2x" src="static/c_mush.webp" width="174" height="200" alt="Two red mushrooms of different heights next to a vertical scale from 0 to 12">`,UQ,[
  ['CoF',turn(1,T('think',`… the mushrooms are not clearly visible in the initial view, … I first ${X('locate the mushrooms')} in the image, … I zoom in on these areas …`),zoom('c_mush_z1',113,80))+turn(2,T('think',`… the first mushroom is ${X('10 units in weight')}, and the second mushroom is ${X('3 units in weight')}. The difference in their weights is 7 units. …`),T('answer',X('D'))),
   turn(1,T('think',`The question asks about the difference in weights between the two mushrooms. However, ${B('the image does not provide any information about weights')}, making it impossible to determine the answer based on the image alone.`),T('answer',`${B('There is no information in the image')} to determine the difference in weights between the two mushrooms, so I cannot determine the answer.`))],
  ['DeepEyesV2',turn(1,T('think',`… The taller mushroom reaches up to the dashed line marked “12” on the scale. Therefore, ${X('its height (weight) is 12 units')}. … Therefore, ${X('its height (weight) is 8 units')}. …`),PY(`taller_mushroom_weight = 12
@@ -419,7 +421,7 @@ const col=(n,on,v,h)=>`<div class="tr${on?' on':''}"><div><span class="name">${n
  row3=(n,im,q,l,b,m,r)=>`<div class="row3" role="tabpanel"><div class="qa"><div class="pic">${im}</div>${q}</div>${col(n,0,l,b)+col(n,1,m,r)}</div>`;
 const CASES=[...C2.map(([name,im,q,ag,note])=>({name,sub:'',tabs:ag.map(a=>a[0]),note,rows:ag.map(([n,b,r])=>row3(n,im,q,'Hallucinated',b,'Refused',r))})),
  ...C.map(([n,im,a,u,ab,ar,ub,ur,note],i)=>({name:['Carton folding','Menu ingredients','Newspaper text'][i],sub:'',tabs:['Answerable','Unanswerable'],note,rows:[
-  row3(n,im,`<span class="pill n">Answerable</span><p><b>Question:</b> ${a[0]}</p><p><b>Answer:</b> <b><i>${a[1]}</i></b></p>`,'Wrong',ab,'Correct',ar),
+  row3(n,im.replace(/<img[^>]*class="z"[^>]*>/,'').replace(/p_news_full/g,'p_news_box'),`<span class="pill n">Answerable</span><p><b>Question:</b> ${a[0]}</p><p><b>Answer:</b> <b><i>${a[1]}</i></b></p>${(im.match(/<img[^>]*class="z"[^>]*>/)||[''])[0]}`,'Wrong',ab,'Correct',ar),
   row3(n,im.replace(/<img[^>]*class="z"[^>]*>/,''),`<span class="pill">Unanswerable</span><p><b>Question:</b> ${u[0]}</p><p><b>Reference reason:</b> <i>${u[1]}</i></p>`,'Hallucinated',ub,'Refused',ur)]}))];
 $('case').innerHTML=`<div class="ex"><div class="cm" role="tablist" aria-label="Example" aria-orientation="vertical"><h4>Unanswerable questions</h4>${CASES.map((c,i)=>(i==2?'<h4 class="sep">Answerable vs. unanswerable</h4>':'')+`<button role="tab">${c.name}${c.sub?`<small>${c.sub}</small>`:''}</button>`).join('')}</div>
  <div><div class="tabs" id="sub" role="tablist" aria-label="Question or agent"></div><div class="both">${CASES.map((c,i)=>c.rows.map((h,k)=>`<div data-c="${i}" data-k="${k}">${h}</div>`).join('')).join('')}</div></div></div>`;
@@ -429,7 +431,10 @@ $('case').innerHTML=`<div class="ex"><div class="cm" role="tablist" aria-label="
  mb.forEach((b,i)=>{b.onclick=()=>pick(i);b.onpointerenter=e=>{if(e.pointerType=='mouse')wait=setTimeout(()=>pick(i),80)};b.onpointerleave=()=>clearTimeout(wait);
   b.onkeydown=e=>{const d=/Down|Right/.test(e.key)?1:/Up|Left/.test(e.key)?-1:0;if(d){const k=(i+d+mb.length)%mb.length;pick(k);mb[k].focus();e.preventDefault()}}});pick(0)}
 
-$('copy').onclick=async()=>{const b=$('copy');try{await navigator.clipboard.writeText($('bib').textContent);b.textContent='Copied'}catch{getSelection().selectAllChildren($('bib'));b.textContent='Selected, press Ctrl+C'}setTimeout(()=>b.textContent='Copy BibTeX',2000)};
+/* copy without asking the reader to press Ctrl+C: the clipboard API needs https, so on http pages or in a sandboxed frame the older copy command is used */
+$('copy').onclick=async()=>{const b=$('copy'),t=$('bib').textContent;let ok=false;try{await navigator.clipboard.writeText(t);ok=true}catch{}
+ if(!ok){const x=document.createElement('textarea');x.value=t;x.setAttribute('readonly','');x.style.cssText='position:fixed;top:0;left:0;opacity:0';document.body.appendChild(x);x.select();try{ok=document.execCommand('copy')}catch{}x.remove();getSelection().removeAllRanges()}
+ b.textContent=ok?'Copied!':'Copy failed';setTimeout(()=>b.textContent='Copy BibTeX',2000)};
 }
 </script>
 </body>
