@@ -1,8 +1,19 @@
 <div align="center">
 
-<h1>Calibrated Refusal Optimization for Multimodal Tool-Use Agents</h1>
+<h1>Calibrated Refusal Optimization for <br>Multimodal Tool-Use Agents</h1>
 
-Hyemin Boo, Yeongeun Byeon, Jiyoung Lee
+<p>
+<b>AAAI 2027</b>
+<br>
+<a href="https://hyeminboo.github.io">Hyemin Boo</a>&emsp;
+Yeongeun Byeon&emsp;
+Jiyoung Lee*
+<br>
+Ewha Womans University
+<br>
+<sub>*Corresponding author</sub>
+</p>
+
 
 <img src="https://img.shields.io/badge/arXiv-coming%20soon-b31b1b?logo=arxiv&logoColor=white" alt="arXiv">
 <a href="http://mmai.ewha.ac.kr/rotus"><img src="https://img.shields.io/badge/%F0%9F%8C%90%20Project-Page-2ea44f" alt="Project Page"></a>
@@ -18,7 +29,7 @@ Hyemin Boo, Yeongeun Byeon, Jiyoung Lee
 
 <br>
 
-Agentic fine-tuning teaches multimodal models to use tools, but it can sharply degrade their ability to recognize unanswerable questions. We call this **refusal collapse**. **Rotus** is a post-training calibration stage that gives existing tool-use agents more reliable refusal behavior.
+Agentic fine-tuning teaches multimodal models to use tools, but it can sharply degrade their ability to recognize unanswerable questions. We call this ***refusal collapse***. **Rotus** is a post-training calibration stage that gives existing tool-use agents more reliable refusal behavior.
 
 - **A calibration reward** credits correct answers to answerable questions and refusals of unanswerable ones.
 - **A reason reward** checks whether a refusal identifies the specific missing evidence.
@@ -75,7 +86,18 @@ hf download hyeminboo/HARD --repo-type dataset --local-dir data/HARD
 hf download hyeminboo/HARD-X --repo-type dataset --local-dir data/HARD-X
 ```
 
-**2. Download the images** into `data/images/`. They are not included in the datasets; the sources and the expected image paths are listed on each dataset page.
+**2. Download the images** into `data/images/`.<br>
+They are not included in the datasets, so the script below fetches each image from its original source (listed on each dataset page) and keeps it under that source's license:
+
+```bash
+python scripts/download_images.py    # HARD and HARD-X
+
+# HARD only
+python scripts/download_images.py --annotations data/HARD/HARD.json data/HARD/HARD-val.json
+
+# HARD-X only
+python scripts/download_images.py --annotations data/HARD-X/HARD-X.json
+```
 
 **3. Convert the data** into the format of each model:
 
@@ -186,9 +208,14 @@ python eval/evaluate_rationality.py \
 ```
 
 
+## License
+
+The code and the Rotus models are released under the [Apache License 2.0](LICENSE). HARD is released under CC BY-SA 4.0 and HARD-X under CC BY-NC 4.0. The images are not redistributed and remain under the licenses of their original sources, listed on each dataset page.
+
 ## Acknowledgement
 
-This work builds on [Chain-of-Focus](https://github.com/xtong-zhang/Chain-of-Focus), [DeepEyesV2](https://github.com/Visual-Agent/DeepEyesV2), [Metis](https://github.com/Accio-Lab/Metis), and [verl](https://github.com/verl-project/verl). We thank the authors for releasing their code and models.
+This work builds on [Chain-of-Focus](https://github.com/xtong-zhang/Chain-of-Focus), [DeepEyesV2](https://github.com/Visual-Agent/DeepEyesV2), [Metis](https://github.com/Accio-Lab/Metis), and [verl](https://github.com/verl-project/verl).<br>
+We thank the authors for releasing their code and models.
 
 ## Citation
 
