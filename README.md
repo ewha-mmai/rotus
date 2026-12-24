@@ -7,7 +7,7 @@
 <br>
 <a href="https://hyeminboo.github.io">Hyemin Boo</a>&emsp;
 Yeongeun Byeon&emsp;
-Jiyoung Lee*
+<a href="http://mmai.ewha.ac.kr/faculty/">Jiyoung Lee*</a>
 <br>
 Ewha Womans University
 <br>
