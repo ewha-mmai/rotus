@@ -7,7 +7,7 @@
 <br>
 <a href="https://hyeminboo.github.io">Hyemin Boo</a>&emsp;
 Yeongeun Byeon&emsp;
-<a href="http://mmai.ewha.ac.kr/faculty/">Jiyoung Lee*</a>
+<a href="http://mmai.ewha.ac.kr/faculty/">Jiyoung Lee</a>*
 <br>
 Ewha Womans University
 <br>
@@ -15,7 +15,7 @@ Ewha Womans University
 </p>
 
 
-<img src="https://img.shields.io/badge/arXiv-coming%20soon-b31b1b?logo=arxiv&logoColor=white" alt="arXiv">
+<a href="https://arxiv.org/abs/2612.40753"><img src="https://img.shields.io/badge/arXiv-2612.40753-b31b1b?logo=arxiv&logoColor=white" alt="arXiv"></a>
 <a href="http://mmai.ewha.ac.kr/rotus"><img src="https://img.shields.io/badge/%F0%9F%8C%90%20Project-Page-2ea44f" alt="Project Page"></a>
 <a href="#models"><img src="https://img.shields.io/badge/%F0%9F%A4%97%20Model-Rotus-ffc107" alt="Models"></a>
 <a href="https://huggingface.co/datasets/hyeminboo/HARD"><img src="https://img.shields.io/badge/%F0%9F%A4%97%20Data-HARD-ffc107" alt="HARD dataset"></a>
@@ -222,10 +222,10 @@ We thank the authors for releasing their code and models.
 If you find this work useful, please consider citing:
 
 ```bibtex
-@inproceedings{boo2027rotus,
-  title     = {Calibrated Refusal Optimization for Multimodal Tool-Use Agents},
-  author    = {Boo, Hyemin and Byeon, Yeongeun and Lee, Jiyoung},
-  booktitle = {Proceedings of the AAAI Conference on Artificial Intelligence},
-  year      = {2027}
+@article{boo2026calibrated,
+  title={Calibrated Refusal Optimization for Multimodal Tool-Use Agents},
+  author={Boo, Hyemin and Byeon, Yeongeun and Lee, Jiyoung},
+  journal={arXiv preprint arXiv:2612.40753},
+  year={2026}
 }
 ```
